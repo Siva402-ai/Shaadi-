@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "seating-core"
+version = "0.1.0"
+description = "Constraint-aware winter Shaadi seating optimizer (OR-Tools CP-SAT + Local Search)"
+requires-python = ">=3.11"
+dependencies = [
+    "ortools>=9.11.0",
+    "pydantic>=2.10.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.34.0",
+    "reportlab>=4.2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "hypothesis>=6.100.0",
+]
+
+[project.scripts]
+shaadi-cli = "seating_core.cli:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

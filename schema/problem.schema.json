@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shaadi-seating-solver/schema/problem.schema.json",
+  "title": "SeatingProblem",
+  "type": "object",
+  "required": ["eventId", "eventName", "venue", "parties", "guests", "rules"],
+  "properties": {
+    "eventId": { "type": "string" },
+    "eventName": { "type": "string" },
+    "venue": { "$ref": "#/$defs/Venue" },
+    "parties": { "type": "array", "items": { "$ref": "#/$defs/Party" } },
+    "guests": { "type": "array", "items": { "$ref": "#/$defs/Guest" } },
+    "rules": { "$ref": "#/$defs/RuleSet" },
+    "weightProfile": {
+      "type": "string",
+      "enum": ["comfort_first", "family_cohesion_first", "balanced"],
+      "default": "balanced"
+    },
+    "timeBudgetSeconds": { "type": "number", "default": 45.0 },
+    "warmthFloor": { "type": "number", "default": 6.0 },
+    "draughtRadiusMeters": { "type": "number", "default": 5.0 },
+    "maxWalkMeters": { "type": "number", "default": 16.0 },
+    "adjacentDistanceMeters": { "type": "number", "default": 5.2 }
+  },
+  "$defs": {
+    "Point2D": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+    "TableRaw": {
+      "type": "object",
+      "required": ["id", "name", "capacity", "x", "y"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "capacity": { "type": "integer", "minimum": 2 },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "shape": { "type": "string", "enum": ["round", "rect"], "default": "round" },
+        "closed": { "type": "boolean", "default": false },
+        "clearanceMeters": { "type": "number", "default": 1.6 },
+        "onStepFreeRoute": { "type": "boolean", "default": true },
+        "wheelchairSlots": { "type": "integer", "default": 2 },
+        "warmthOverride": { "type": ["number", "null"], "default": null },
+        "draughtRiskOverride": { "type": ["boolean", "null"], "default": null },
+        "accessibleOverride": { "type": ["boolean", "null"], "default": null }
+      }
+    },
+    "TableDerived": {
+      "type": "object",
+      "required": [
+        "id", "name", "capacity", "x", "y", "shape", "closed",
+        "warmth", "draughtRisk", "tier", "accessible", "wheelchairSlots",
+        "distStage", "distRestroom", "distEntrance", "adjacentTableIds"
+      ],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "capacity": { "type": "integer" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "shape": { "type": "string", "enum": ["round", "rect"] },
+        "closed": { "type": "boolean" },
+        "warmth": { "type": "number" },
+        "draughtRisk": { "type": "boolean" },
+        "tier": { "type": "string", "enum": ["A", "B", "C"] },
+        "accessible": { "type": "boolean" },
+        "wheelchairSlots": { "type": "integer" },
+        "distStage": { "type": "number" },
+        "distRestroom": { "type": "number" },
+        "distEntrance": { "type": "number" },
+        "adjacentTableIds": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "VenueFeature": {
+      "type": "object",
+      "required": ["id", "name", "kind", "x", "y"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "kind": {
+          "type": "string",
+          "enum": ["door", "window", "tentFlap", "heater", "stage", "restroom", "ramp", "kitchenPass"]
+        },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "width": { "type": "number", "default": 2.0 },
+        "height": { "type": "number", "default": 1.0 },
+        "isOpen": { "type": "boolean", "default": true }
+      }
+    },
+    "RoutePolyline": {
+      "type": "object",
+      "required": ["id", "name", "points"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "points": { "type": "array", "items": { "$ref": "#/$defs/Point2D" } },
+        "widthMeters": { "type": "number", "default": 1.6 }
+      }
+    },
+    "Venue": {
+      "type": "object",
+      "required": ["widthMeters", "heightMeters", "tables", "features"],
+      "properties": {
+        "widthMeters": { "type": "number", "default": 30.0 },
+        "heightMeters": { "type": "number", "default": 24.0 },
+        "tables": { "type": "array", "items": { "$ref": "#/$defs/TableRaw" } },
+        "features": { "type": "array", "items": { "$ref": "#/$defs/VenueFeature" } },
+        "stepFreeRoutes": { "type": "array", "items": { "$ref": "#/$defs/RoutePolyline" } },
+        "aisles": { "type": "array", "items": { "$ref": "#/$defs/RoutePolyline" } }
+      }
+    },
+    "Party": {
+      "type": "object",
+      "required": ["id", "name", "side", "closeness"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "side": { "type": "string", "enum": ["bride", "groom", "both"] },
+        "closeness": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "keepTogether": { "type": "boolean", "default": true },
+        "maxSplit": { "type": "integer", "minimum": 1, "default": 2 }
+      }
+    },
+    "Guest": {
+      "type": "object",
+      "required": ["id", "partyId", "name", "age"],
+      "properties": {
+        "id": { "type": "string" },
+        "partyId": { "type": "string" },
+        "name": { "type": "string" },
+        "age": { "type": "integer", "minimum": 0 },
+        "wheelchair": { "type": "boolean", "default": false },
+        "walker": { "type": "boolean", "default": false },
+        "lowMobility": { "type": "boolean", "default": false },
+        "infant": { "type": "boolean", "default": false },
+        "coldSensitive": { "type": "boolean", "default": false },
+        "needsRestroomAccess": { "type": "boolean", "default": false },
+        "isParent": { "type": "boolean", "default": false },
+        "meal": { "type": "string", "default": "VEG" },
+        "pinnedTable": { "type": ["string", "null"], "default": null }
+      }
+    },
+    "KeepApartRule": {
+      "type": "object",
+      "required": ["id", "guestA", "guestB"],
+      "properties": {
+        "id": { "type": "string" },
+        "guestA": { "type": "string" },
+        "guestB": { "type": "string" },
+        "minTableDistance": { "type": "integer", "minimum": 1, "default": 2 },
+        "reason": { "type": "string", "default": "" }
+      }
+    },
+    "MustSitTogetherRule": {
+      "type": "object",
+      "required": ["id", "guestIds"],
+      "properties": {
+        "id": { "type": "string" },
+        "guestIds": { "type": "array", "items": { "type": "string" } },
+        "reason": { "type": "string", "default": "" }
+      }
+    },
+    "PinRule": {
+      "type": "object",
+      "required": ["id", "guestId", "tableId"],
+      "properties": {
+        "id": { "type": "string" },
+        "guestId": { "type": "string" },
+        "tableId": { "type": "string" },
+        "seatIndex": { "type": ["integer", "null"], "default": null },
+        "reason": { "type": "string", "default": "" }
+      }
+    },
+    "RuleSet": {
+      "type": "object",
+      "properties": {
+        "keepApart": { "type": "array", "items": { "$ref": "#/$defs/KeepApartRule" } },
+        "mustSitTogether": { "type": "array", "items": { "$ref": "#/$defs/MustSitTogetherRule" } },
+        "pins": { "type": "array", "items": { "$ref": "#/$defs/PinRule" } },
+        "closedTables": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

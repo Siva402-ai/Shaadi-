@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shaadi-seating-solver/schema/plan.schema.json",
+  "title": "SeatingPlan",
+  "type": "object",
+  "required": [
+    "planId", "versionNumber", "source", "engine", "status",
+    "assignments", "scoreBreakdown", "violations"
+  ],
+  "properties": {
+    "planId": { "type": "string" },
+    "versionNumber": { "type": "integer" },
+    "parentVersion": { "type": ["integer", "null"], "default": null },
+    "source": { "type": "string", "enum": ["SOLVE", "REPAIR", "MANUAL"] },
+    "engine": { "type": "string" },
+    "weightProfile": { "type": "string", "default": "balanced" },
+    "status": { "type": "string", "enum": ["OPTIMAL", "FEASIBLE", "INFEASIBLE", "LOCAL_SEARCH"] },
+    "wallTimeSeconds": { "type": "number", "default": 0.0 },
+    "assignments": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/Assignment" }
+    },
+    "derivedTables": { "type": "array", "items": { "$ref": "#/$defs/TableDerivedRef" } },
+    "scoreBreakdown": { "$ref": "#/$defs/ScoreBreakdown" },
+    "violations": { "type": "array", "items": { "$ref": "#/$defs/Violation" } },
+    "explanations": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/GuestExplanation" }
+    },
+    "diff": { "type": ["object", "null"], "default": null },
+    "diagnosis": { "type": ["object", "null"], "default": null }
+  },
+  "$defs": {
+    "Assignment": {
+      "type": "object",
+      "required": ["tableId", "seatIndex"],
+      "properties": {
+        "tableId": { "type": "string" },
+        "seatIndex": { "type": "integer" }
+      }
+    },
+    "TableDerivedRef": {
+      "type": "object",
+      "required": ["id", "warmth", "draughtRisk", "tier", "accessible"],
+      "properties": {
+        "id": { "type": "string" },
+        "warmth": { "type": "number" },
+        "draughtRisk": { "type": "boolean" },
+        "tier": { "type": "string", "enum": ["A", "B", "C"] },
+        "accessible": { "type": "boolean" }
+      }
+    },
+    "ScoreBreakdown": {
+      "type": "object",
+      "required": [
+        "hardNeedMargin", "minNormalizedWarmth", "warmthGini",
+        "needWeightedWarmth", "slackRatio", "tierABSlackCoverage",
+        "splitCount", "softTotal"
+      ],
+      "properties": {
+        "hardNeedMargin": { "type": "number" },
+        "minNormalizedWarmth": { "type": "number" },
+        "warmthGini": { "type": "number" },
+        "needWeightedWarmth": { "type": "number" },
+        "slackRatio": { "type": "number" },
+        "tierABSlackCoverage": { "type": "number" },
+        "splitCount": { "type": "integer" },
+        "softTotal": { "type": "number" }
+      }
+    },
+    "Violation": {
+      "type": "object",
+      "required": ["constraintId", "severity", "message"],
+      "properties": {
+        "constraintId": { "type": "string" },
+        "severity": { "type": "string", "enum": ["HARD", "SOFT"] },
+        "guestIds": { "type": "array", "items": { "type": "string" } },
+        "tableIds": { "type": "array", "items": { "type": "string" } },
+        "message": { "type": "string" }
+      }
+    },
+    "GuestExplanation": {
+      "type": "object",
+      "required": ["guestId", "tableId", "seatIndex", "summary", "reasons"],
+      "properties": {
+        "guestId": { "type": "string" },
+        "tableId": { "type": "string" },
+        "seatIndex": { "type": "integer" },
+        "summary": { "type": "string" },
+        "reasons": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "MoveEntry": {
+      "type": "object",
+      "required": ["guestId", "guestName", "fromTableId", "toTableId", "reason"],
+      "properties": {
+        "guestId": { "type": "string" },
+        "guestName": { "type": "string" },
+        "partyId": { "type": "string" },
+        "fromTableId": { "type": ["string", "null"] },
+        "fromSeatIndex": { "type": ["integer", "null"] },
+        "toTableId": { "type": ["string", "null"] },
+        "toSeatIndex": { "type": ["integer", "null"] },
+        "reason": { "type": "string" }
+      }
+    },
+    "RepairDiff": {
+      "type": "object",
+      "required": ["levelUsed", "movedGuestCount", "movedPartyCount", "unchangedGuestCount", "moves"],
+      "properties": {
+        "levelUsed": { "type": "string", "enum": ["L0", "L1", "L2", "L3"] },
+        "movedGuestCount": { "type": "integer" },
+        "movedPartyCount": { "type": "integer" },
+        "unchangedGuestCount": { "type": "integer" },
+        "moves": { "type": "array", "items": { "$ref": "#/$defs/MoveEntry" } }
+      }
+    },
+    "RelaxationSuggestion": {
+      "type": "object",
+      "required": ["id", "title", "description", "kind"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "kind": { "type": "string" },
+        "params": { "type": "object" }
+      }
+    },
+    "InfeasibilityDiagnosis": {
+      "type": "object",
+      "required": ["summary", "failedConstraintGroups", "suggestions"],
+      "properties": {
+        "summary": { "type": "string" },
+        "failedConstraintGroups": { "type": "array", "items": { "type": "string" } },
+        "suggestions": { "type": "array", "items": { "$ref": "#/$defs/RelaxationSuggestion" } }
+      }
+    },
+    "RsvpChange": {
+      "type": "object",
+      "required": ["changeId", "changeType"],
+      "properties": {
+        "changeId": { "type": "string" },
+        "changeType": {
+          "type": "string",
+          "enum": ["ADD_PARTY", "CHANGE_HEADCOUNT", "CANCEL_PARTY", "ADD_WHEELCHAIR", "ADD_ELDER"]
+        },
+        "partyId": { "type": ["string", "null"] },
+        "guestId": { "type": ["string", "null"] },
+        "deltaHeadcount": { "type": ["integer", "null"] },
+        "newParty": { "type": ["object", "null"] },
+        "newGuests": { "type": "array", "items": { "type": "object" } },
+        "notes": { "type": "string", "default": "" }
+      }
+    }
+  }
+}

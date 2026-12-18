@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+node_modules/
+dist/
+amplify_outputs.json
+.amplify/
+cdk.out/
+*.log
