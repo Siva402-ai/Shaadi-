@@ -1,2 +1,0 @@
-[console_scripts]
-shaadi-cli = seating_core.cli:main
