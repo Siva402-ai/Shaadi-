@@ -9,3 +9,5 @@ amplify_outputs.json
 .amplify/
 cdk.out/
 *.log
+test-results/
+playwright-report/

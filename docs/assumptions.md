@@ -30,3 +30,7 @@ Recorded per working rules as phases progress.
 15. **Concurrency & Optimistic Locking:** `startSolve` and `submitRsvpChange` enforce one active run per event via DynamoDB conditional updates on `Event.activeRunId`; `persist-plan` and `approve-repair` enforce optimistic locking against `Event.activeVersion == baseVersion`.
 16. **60-Second RSVP Batching:** Incoming RSVPs share a 60-second `windowBucket = floor(now / 60000)`. Subsequent RSVPs arriving in the same window queue onto the active repair batch instead of spawning duplicate Step Functions executions.
 17. **Bedrock Rule Parser Fallback:** `parseRulesWithBedrock` calls Bedrock Claude when `BEDROCK_MODEL_ID` is configured and deterministically falls back to structured pattern extraction locally, always requiring human confirmation before saving rules.
+
+## Phase 4 (Frontend & Playwright)
+18. **Dual-Mode Frontend Bridge:** `/web` connects to Amplify Data `observeQuery()` when `web/src/amplify_outputs.json` is present and automatically falls back to FastAPI (`api_server.py`) for local development and Playwright E2E verification without AWS credentials.
+19. **WCAG & Non-Color Encoding:** Heat-shaded floor plan tables combine background tier colors with diagonal SVG hatch patterns (`draughtRisk`) and explicit numeric labels (`W: x.x`, `Tier A/B/C`) plus `KeyboardSensor` and explicit `<select>`/`Test Move` keyboard controls.

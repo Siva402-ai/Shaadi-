@@ -1,0 +1,38 @@
+export type Lang = "en" | "hi";
+
+export const STRINGS: Record<Lang, Record<string, string>> = {
+  en: {
+    appTitle: "Shaadi Seating Solver",
+    subtitle: "Constraint-aware winter wedding planner (~400 guests / 46 tables)",
+    solveBtn: "Run Solver",
+    navEvent: "Event Setup",
+    navVenue: "Venue Editor",
+    navGuests: "Guests & CSV",
+    navRules: "Rules",
+    navPlan: "Seating Plan",
+    navVersions: "Versions & Diff",
+    navExports: "Exports",
+    whyHere: "Why here?",
+    fairnessPanel: "Fairness & Slack Panel",
+    lateRsvp: "Late RSVP Drawer",
+    approve: "Approve Diff",
+    reject: "Reject",
+  },
+  hi: {
+    appTitle: "शादी सीटिंग सॉल्वर",
+    subtitle: "सर्दियों की शादी के लिए नियम-आधारित सीटिंग प्लानर (~400 मेहमान / 46 मेज़ें)",
+    solveBtn: "सॉल्वर चलाएँ",
+    navEvent: "कार्यक्रम सेटअप",
+    navVenue: "हॉल संपादक",
+    navGuests: "मेहमान और CSV",
+    navRules: "नियम",
+    navPlan: "सीटिंग प्लान",
+    navVersions: "संस्करण और अंतर",
+    navExports: "निर्यात (Exports)",
+    whyHere: "यहाँ क्यों?",
+    fairnessPanel: "निष्पक्षता और खाली सीटें",
+    lateRsvp: "अंतिम RSVP बदलाव",
+    approve: "मंज़ूर करें",
+    reject: "अस्वीकार करें",
+  },
+};
