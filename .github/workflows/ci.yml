@@ -34,7 +34,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: services/seating_core/pyproject.toml
       - run: pip install -e services/seating_core
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm run typecheck:amplify
       - run: npm run test:amplify
       - run: npm run test:cdk
