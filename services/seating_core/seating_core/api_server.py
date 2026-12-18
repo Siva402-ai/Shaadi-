@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.seed import build_seed_problem
+from scripts.winter_hall import build_winter_hall_problem
 from seating_core.domain import normalize_problem_guests
 from seating_core.engines import CpSatEngine
 from seating_core.explainer import explain_all_guests
@@ -38,7 +39,7 @@ from seating_core.generated_models import (
 )
 from seating_core.geometry import compute_table_hop_distances, derive_tables
 from seating_core.lambda_handlers import apply_relaxations_handler
-from seating_core.repair import apply_rsvp_change, repair
+from seating_core.repair import apply_rsvp_change, repair, repair_table_closure
 from seating_core.validator import compute_score_breakdown, validate_plan
 
 
@@ -54,7 +55,7 @@ app.add_middleware(
 
 class StateHolder:
     def __init__(self) -> None:
-        self.problem: SeatingProblem = build_seed_problem()
+        self.problem: SeatingProblem = build_winter_hall_problem()
         self.derived_tables = derive_tables(self.problem)
         self.versions: List[SeatingPlan] = []
         self.active_plan: Optional[SeatingPlan] = None
@@ -65,8 +66,8 @@ class StateHolder:
         self.profile_scores: Dict[str, Any] = {}
         self.pending_diagnosis: Optional[Dict[str, Any]] = None
 
-    def reset_seed(self) -> None:
-        self.problem = build_seed_problem()
+    def reset_seed(self, preset: str = "winter56") -> None:
+        self.problem = build_seed_problem() if preset == "legacy46" else build_winter_hall_problem()
         self.derived_tables = derive_tables(self.problem)
         self.versions = []
         self.active_plan = None
@@ -101,6 +102,7 @@ class CreateEventReq(BaseModel):
     eventName: str
     useSeed: bool = True
     weightProfile: str = "balanced"
+    preset: str = "winter56"
 
 
 class SolveReq(BaseModel):
@@ -144,13 +146,15 @@ def get_state() -> Dict[str, Any]:
 
 @app.post("/api/events")
 def create_or_update_event(req: CreateEventReq) -> Dict[str, Any]:
+    if req.preset not in ("winter56", "legacy46"):
+        raise HTTPException(status_code=422, detail="Unknown venue preset")
     if req.useSeed:
-        STATE.reset_seed()
+        STATE.reset_seed(req.preset)
         STATE.problem = STATE.problem.model_copy(
             update={"eventName": req.eventName, "weightProfile": req.weightProfile}  # type: ignore[arg-type]
         )
     else:
-        base = build_seed_problem()
+        base = build_seed_problem() if req.preset == "legacy46" else build_winter_hall_problem()
         STATE.problem = base.model_copy(
             update={
                 "eventId": f"evt-{uuid.uuid4().hex[:6]}",
@@ -208,8 +212,8 @@ async def import_guests_csv(file: UploadFile = File(...)) -> Dict[str, Any]:
         wc = str(row.get("wheelchair") or "").lower() in ("true", "1", "yes")
         wk = str(row.get("walker") or "").lower() in ("true", "1", "yes")
         lm = str(row.get("lowMobility") or "").lower() in ("true", "1", "yes")
-        inf = str(row.get("infant") or "").lower() in ("true", "1", "yes") or age < 3
-        cs = str(row.get("coldSensitive") or "").lower() in ("true", "1", "yes") or age >= 70 or inf
+        inf = str(row.get("infant") or "").lower() in ("true", "1", "yes")
+        cs = str(row.get("coldSensitive") or "").lower() in ("true", "1", "yes")
         new_guests.append(
             Guest(
                 id=gid,
@@ -221,6 +225,8 @@ async def import_guests_csv(file: UploadFile = File(...)) -> Dict[str, Any]:
                 lowMobility=lm,
                 infant=inf,
                 coldSensitive=cs,
+                prefersWarm=str(row.get("prefersWarm") or "").lower() in ("true", "1", "yes"),
+                needsConfirmedByOrganizer=str(row.get("needsConfirmedByOrganizer") or "").lower() in ("true", "1", "yes"),
                 needsRestroomAccess=cs or wc or wk,
                 isParent=str(row.get("isParent") or "").lower() in ("true", "1", "yes"),
                 meal=(row.get("meal") or "VEG").upper(),
@@ -323,6 +329,38 @@ def run_solve(req: SolveReq) -> Dict[str, Any]:
     prob = STATE.problem.model_copy(update={"weightProfile": profile})
     next_ver = len(STATE.versions) + 1
 
+    closed_tids = {t.id for t in STATE.derived_tables if t.closed}
+    if (
+        STATE.active_plan is not None
+        and not req.runAllProfiles
+        and closed_tids
+        and any(a.tableId in closed_tids for a in STATE.active_plan.assignments.values())
+    ):
+        STATE.run_stage = "REPAIR_LADDER"
+        repaired = repair_table_closure(prob, STATE.active_plan)
+        hard_v = [v for v in repaired.violations if v.severity == "HARD"]
+        STATE.profile_scores = {
+            profile: {
+                "status": repaired.status,
+                "hardViolations": len(hard_v),
+                "minNormalizedWarmth": repaired.scoreBreakdown.minNormalizedWarmth,
+                "warmthGini": repaired.scoreBreakdown.warmthGini,
+                "softTotal": repaired.scoreBreakdown.softTotal,
+                "wallTimeSeconds": repaired.wallTimeSeconds,
+            }
+        }
+        if repaired.status in ("OPTIMAL", "FEASIBLE") and not hard_v:
+            STATE.problem = prob
+            STATE.active_plan = repaired
+            STATE.versions.append(repaired)
+            STATE.run_stage = "COMPLETED"
+            STATE.run_status = "SUCCEEDED"
+        else:
+            STATE.pending_diagnosis = repaired.diagnosis
+            STATE.run_status = "UNKNOWN" if repaired.status == "UNKNOWN" else "WAITING_RELAXATION"
+            STATE.run_stage = "TIME_LIMIT" if repaired.status == "UNKNOWN" else "INFEASIBLE_DIAGNOSIS"
+        return _serialize_state()
+
     profiles = ["comfort_first", "family_cohesion_first", "balanced"] if req.runAllProfiles else [profile]
     candidates: List[SeatingPlan] = []
     scores: Dict[str, Any] = {}
@@ -331,7 +369,7 @@ def run_solve(req: SolveReq) -> Dict[str, Any]:
     for p in profiles:
         cand = CpSatEngine().solve(
             prob.model_copy(update={"weightProfile": p}),  # type: ignore[arg-type]
-            time_budget_s=15.0 if len(prob.guests) > 150 else 8.0,
+            time_budget_s=30.0 if len(prob.guests) > 150 else 8.0,
             version_number=next_ver,
             source="SOLVE",
         )
@@ -344,7 +382,7 @@ def run_solve(req: SolveReq) -> Dict[str, Any]:
             "softTotal": cand.scoreBreakdown.softTotal,
             "wallTimeSeconds": cand.wallTimeSeconds,
         }
-        if cand.status != "INFEASIBLE" and not hard_v:
+        if cand.status in ("OPTIMAL", "FEASIBLE") and not hard_v:
             candidates.append(cand)
         elif cand.diagnosis:
             STATE.pending_diagnosis = cand.diagnosis
@@ -353,13 +391,13 @@ def run_solve(req: SolveReq) -> Dict[str, Any]:
     STATE.run_stage = "PICK_BEST"
 
     if not candidates:
-        STATE.run_status = "WAITING_RELAXATION"
-        STATE.run_stage = "INFEASIBLE_DIAGNOSIS"
+        STATE.run_status = "UNKNOWN" if any(s["status"] == "UNKNOWN" for s in scores.values()) else "WAITING_RELAXATION"
+        STATE.run_stage = "TIME_LIMIT" if STATE.run_status == "UNKNOWN" else "INFEASIBLE_DIAGNOSIS"
         return _serialize_state()
 
     best = max(
         candidates,
-        key=lambda c: (c.scoreBreakdown.hardNeedMargin, c.scoreBreakdown.minNormalizedWarmth, c.scoreBreakdown.softTotal),
+        key=lambda c: (-c.warmRequestsUnmet, c.scoreBreakdown.softTotal),
     )
     # Never persist a plan that fails independent validator
     hard_check = [v for v in validate_plan(prob, best, STATE.derived_tables) if v.severity == "HARD"]
@@ -468,10 +506,10 @@ def submit_rsvp(change: RsvpChange) -> Dict[str, Any]:
     STATE.run_status = "RUNNING"
 
     repaired = repair(STATE.problem, STATE.active_plan, [change])
-    if repaired.status == "INFEASIBLE":
+    if repaired.status in ("INFEASIBLE", "UNKNOWN"):
         STATE.pending_diagnosis = repaired.diagnosis
-        STATE.run_status = "WAITING_RELAXATION"
-        STATE.run_stage = "INFEASIBLE_DIAGNOSIS"
+        STATE.run_status = "UNKNOWN" if repaired.status == "UNKNOWN" else "WAITING_RELAXATION"
+        STATE.run_stage = "TIME_LIMIT" if repaired.status == "UNKNOWN" else "INFEASIBLE_DIAGNOSIS"
         return _serialize_state()
 
     STATE.pending_changes = [change]

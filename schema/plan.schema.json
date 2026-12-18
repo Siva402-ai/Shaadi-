@@ -14,8 +14,14 @@
     "source": { "type": "string", "enum": ["SOLVE", "REPAIR", "MANUAL"] },
     "engine": { "type": "string" },
     "weightProfile": { "type": "string", "default": "balanced" },
-    "status": { "type": "string", "enum": ["OPTIMAL", "FEASIBLE", "INFEASIBLE", "LOCAL_SEARCH"] },
+    "status": { "type": "string", "enum": ["OPTIMAL", "FEASIBLE", "INFEASIBLE", "UNKNOWN", "LOCAL_SEARCH"] },
     "wallTimeSeconds": { "type": "number", "default": 0.0 },
+    "solverObjective": { "type": ["number", "null"], "default": null },
+    "solverBound": { "type": ["number", "null"], "default": null },
+    "solverGap": { "type": ["number", "null"], "default": null },
+    "warmRequestLowerBound": { "type": "integer", "default": 0 },
+    "warmRequestsBestBound": { "type": ["integer", "null"], "default": null },
+    "warmRequestsUnmet": { "type": "integer", "default": 0 },
     "assignments": {
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/Assignment" }
@@ -106,10 +112,12 @@
     },
     "RepairDiff": {
       "type": "object",
-      "required": ["levelUsed", "movedGuestCount", "movedPartyCount", "unchangedGuestCount", "moves"],
+      "required": ["levelUsed", "addedGuestCount", "movedGuestCount", "removedGuestCount", "movedPartyCount", "unchangedGuestCount", "moves"],
       "properties": {
         "levelUsed": { "type": "string", "enum": ["L0", "L1", "L2", "L3"] },
+        "addedGuestCount": { "type": "integer" },
         "movedGuestCount": { "type": "integer" },
+        "removedGuestCount": { "type": "integer" },
         "movedPartyCount": { "type": "integer" },
         "unchangedGuestCount": { "type": "integer" },
         "moves": { "type": "array", "items": { "$ref": "#/$defs/MoveEntry" } }

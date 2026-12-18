@@ -86,6 +86,8 @@ export interface Guest {
   lowMobility?: boolean;
   infant?: boolean;
   coldSensitive?: boolean;
+  prefersWarm?: boolean;
+  needsConfirmedByOrganizer?: boolean;
   needsRestroomAccess?: boolean;
   isParent?: boolean;
   meal?: string;
@@ -189,7 +191,9 @@ export interface MoveEntry {
 
 export interface RepairDiff {
   levelUsed: "L0" | "L1" | "L2" | "L3";
+  addedGuestCount: number;
   movedGuestCount: number;
+  removedGuestCount: number;
   movedPartyCount: number;
   unchangedGuestCount: number;
   moves: Array<MoveEntry>;
@@ -227,8 +231,14 @@ export interface SeatingPlan {
   source: "SOLVE" | "REPAIR" | "MANUAL";
   engine: string;
   weightProfile?: string;
-  status: "OPTIMAL" | "FEASIBLE" | "INFEASIBLE" | "LOCAL_SEARCH";
+  status: "OPTIMAL" | "FEASIBLE" | "INFEASIBLE" | "UNKNOWN" | "LOCAL_SEARCH";
   wallTimeSeconds?: number;
+  solverObjective?: number | null;
+  solverBound?: number | null;
+  solverGap?: number | null;
+  warmRequestLowerBound?: number;
+  warmRequestsBestBound?: number | null;
+  warmRequestsUnmet?: number;
   assignments: Record<string, Assignment>;
   derivedTables?: Array<TableDerivedRef>;
   scoreBreakdown: ScoreBreakdown;

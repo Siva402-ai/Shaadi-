@@ -57,7 +57,7 @@ export const VersionsAndExports: React.FC<Props> = ({ mode, versions }) => {
                 </td>
                 <td>
                   {v.diff
-                    ? `Level ${(v.diff as any).levelUsed}: ${(v.diff as any).movedGuestCount} moved, ${(v.diff as any).unchangedGuestCount} unchanged`
+                    ? `Level ${(v.diff as any).levelUsed}: ${(v.diff as any).addedGuestCount ?? 0} added, ${(v.diff as any).movedGuestCount} moved, ${(v.diff as any).removedGuestCount ?? 0} removed`
                     : "Initial solve"}
                 </td>
               </tr>

@@ -94,7 +94,7 @@ def test_s3_pointer_repair_and_infeasibility_relaxation_handlers(tmp_path, monke
     )
     assert step_a["valid"] is True
     assert step_a["levelUsed"] == "L0"
-    assert step_a["movedPartyCount"] == 1  # only the newly inserted party
+    assert step_a["movedPartyCount"] == 0  # a newly inserted party is not moved
 
     # Fixture (e) -> diagnose + relax
     applied_e = apply_rsvp_change_handler(

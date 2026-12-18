@@ -135,7 +135,7 @@ def solve_strategy_handler(event: Dict[str, Any], _ctx: Any = None) -> Dict[str,
     plan = CpSatEngine().solve(problem, time_budget_s=float(event.get("timeBudgetSeconds", 25.0)))
 
     # Fallback to LocalSearchEngine if CP-SAT timed out without solution (status check)
-    if plan.status == "INFEASIBLE" and not plan.diagnosis:
+    if plan.status == "UNKNOWN":
         plan = LocalSearchEngine().solve(problem)
 
     out_key = f"runs/{problem.eventId}/{run_id}/plan_{profile}.json"
@@ -155,7 +155,7 @@ def solve_strategy_handler(event: Dict[str, Any], _ctx: Any = None) -> Dict[str,
         "s3Bucket": bucket,
         "planKey": out_key,
         "status": plan.status,
-        "feasible": plan.status != "INFEASIBLE" and hard_conflicts == 0,
+        "feasible": plan.status in ("OPTIMAL", "FEASIBLE", "LOCAL_SEARCH") and hard_conflicts == 0,
         "hardNeedMargin": plan.scoreBreakdown.hardNeedMargin,
         "minNormalizedWarmth": plan.scoreBreakdown.minNormalizedWarmth,
         "softTotal": plan.scoreBreakdown.softTotal,
@@ -174,7 +174,7 @@ def pick_best_handler(event: Dict[str, Any], _ctx: Any = None) -> Dict[str, Any]
     for c in candidates:
         plan_dict = _read_json(bucket, c["planKey"])
         plan = SeatingPlan(**plan_dict)
-        if plan.status == "INFEASIBLE":
+        if plan.status not in ("OPTIMAL", "FEASIBLE", "LOCAL_SEARCH"):
             continue
         # Independent re-validation before any plan can ever win
         hard_v = [v for v in validate_plan(problem, plan, derived_tables=tables) if v.severity == "HARD"]
@@ -186,8 +186,7 @@ def pick_best_handler(event: Dict[str, Any], _ctx: Any = None) -> Dict[str, Any]
                 "planKey": c["planKey"],
                 "s3Bucket": bucket,
                 "rankTuple": (
-                    plan.scoreBreakdown.hardNeedMargin,
-                    plan.scoreBreakdown.minNormalizedWarmth,
+                    -plan.warmRequestsUnmet,
                     plan.scoreBreakdown.softTotal,
                 ),
                 "scoreBreakdown": plan.scoreBreakdown.model_dump(),
@@ -304,7 +303,7 @@ def repair_step_handler(event: Dict[str, Any], _ctx: Any = None) -> Dict[str, An
 
     cand = repair(problem, base_plan, changes, level=lvl)
     hard_v = [v for v in cand.violations if v.severity == "HARD"]
-    valid = cand.status != "INFEASIBLE" and len(hard_v) == 0
+    valid = cand.status in ("OPTIMAL", "FEASIBLE", "LOCAL_SEARCH") and len(hard_v) == 0
 
     plan_key = f"runs/{problem.eventId}/{run_id}/repair_{lvl}.json"
     _write_json(bucket, plan_key, cand.model_dump())

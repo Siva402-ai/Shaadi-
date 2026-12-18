@@ -140,6 +140,8 @@
         "lowMobility": { "type": "boolean", "default": false },
         "infant": { "type": "boolean", "default": false },
         "coldSensitive": { "type": "boolean", "default": false },
+          "prefersWarm": { "type": "boolean", "default": false },
+          "needsConfirmedByOrganizer": { "type": "boolean", "default": false },
         "needsRestroomAccess": { "type": "boolean", "default": false },
         "isParent": { "type": "boolean", "default": false },
         "meal": { "type": "string", "default": "VEG" },

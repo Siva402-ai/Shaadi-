@@ -83,6 +83,8 @@ class Guest(BaseModel):
     lowMobility: bool = False
     infant: bool = False
     coldSensitive: bool = False
+    prefersWarm: bool = False
+    needsConfirmedByOrganizer: bool = False
     needsRestroomAccess: bool = False
     isParent: bool = False
     meal: str = 'VEG'
@@ -174,7 +176,9 @@ class MoveEntry(BaseModel):
 
 class RepairDiff(BaseModel):
     levelUsed: Literal['L0', 'L1', 'L2', 'L3']
+    addedGuestCount: int
     movedGuestCount: int
+    removedGuestCount: int
     movedPartyCount: int
     unchangedGuestCount: int
     moves: List[MoveEntry]
@@ -208,8 +212,14 @@ class SeatingPlan(BaseModel):
     source: Literal['SOLVE', 'REPAIR', 'MANUAL']
     engine: str
     weightProfile: str = 'balanced'
-    status: Literal['OPTIMAL', 'FEASIBLE', 'INFEASIBLE', 'LOCAL_SEARCH']
+    status: Literal['OPTIMAL', 'FEASIBLE', 'INFEASIBLE', 'UNKNOWN', 'LOCAL_SEARCH']
     wallTimeSeconds: float = 0.0
+    solverObjective: Optional[float] = None
+    solverBound: Optional[float] = None
+    solverGap: Optional[float] = None
+    warmRequestLowerBound: int = 0
+    warmRequestsBestBound: Optional[int] = None
+    warmRequestsUnmet: int = 0
     assignments: Dict[str, Assignment]
     derivedTables: List[TableDerivedRef] = Field(default_factory=list)
     scoreBreakdown: ScoreBreakdown

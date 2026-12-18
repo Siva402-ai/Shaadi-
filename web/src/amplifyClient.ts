@@ -61,10 +61,10 @@ async function req<T>(url: string, opts?: RequestInit): Promise<T> {
 
 export const apiClient = {
   getState: () => req<FullAppState>("/api/state"),
-  createEvent: (eventName: string, useSeed: boolean, weightProfile: string) =>
+  createEvent: (eventName: string, useSeed: boolean, weightProfile: string, preset: string = "winter56") =>
     req<FullAppState>("/api/events", {
       method: "POST",
-      body: JSON.stringify({ eventName, useSeed, weightProfile }),
+      body: JSON.stringify({ eventName, useSeed, weightProfile, preset }),
     }),
   updateVenue: (venue: Venue) =>
     req<FullAppState>("/api/venue", { method: "PUT", body: JSON.stringify(venue) }),

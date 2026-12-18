@@ -1,37 +1,60 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { ThemeProvider } from "@aws-amplify/ui-react";
-import "@aws-amplify/ui-react/styles.css";
-import { Cloud, Globe } from "lucide-react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
+import { signOut } from "aws-amplify/auth";
 import { apiClient, FullAppState, isAmplifyLive, subscribeAmplifySolveRun } from "./amplifyClient";
-import { RulesAndGuests } from "./components/RulesAndGuests";
-import { SeatingPlanView } from "./components/SeatingPlanView";
-import { VenueEditor } from "./components/VenueEditor";
-import { VersionsAndExports } from "./components/VersionsAndExports";
-import { Lang, STRINGS } from "./i18n";
+import { AppShell, Screen } from "./components/AppShell";
+import { ChangesView } from "./components/ChangesView";
+import { ExportView } from "./components/ExportView";
+import { GuestsView } from "./components/GuestsView";
+import { LoginPage } from "./components/LoginPage";
+import { OverviewAndVenue } from "./components/OverviewAndVenue";
+import { RulesView } from "./components/RulesView";
+import { SeatingPlanScreen } from "./components/SeatingPlanScreen";
+import { Button } from "./components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "./components/ui/card";
+import { Lang } from "./i18n";
 
-type Screen = "event" | "venue" | "guests" | "rules" | "plan" | "versions" | "exports";
+const Hall3DPreviewPage = React.lazy(() => import("./components/CinematicHallPage"));
 
 export function App() {
+  const isInitial3d = typeof window !== "undefined" && window.location.pathname === "/3d";
   const [appState, setAppState] = useState<FullAppState | null>(null);
-  const [screen, setScreen] = useState<Screen>("event");
+  const [authenticated, setAuthenticated] = useState(isInitial3d);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [screen, setScreen] = useState<Screen>(isInitial3d ? "3d" : "overview");
+  const [selectedTableId, setSelectedTableId] = useState<string | null>("T17");
   const [lang, setLang] = useState<Lang>("en");
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const [eventNameInput, setEventNameInput] = useState("Kapoor & Malhotra Winter Shaadi");
   const [profileInput, setProfileInput] = useState("balanced");
-  const [useSeedInput, setUseSeedInput] = useState(true);
 
-  const t = STRINGS[lang];
+  const navigateScreen = useCallback((next: Screen) => {
+    setScreen(next);
+    if (typeof window !== "undefined") {
+      const targetPath = next === "3d" ? "/3d" : "/";
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ screen: next }, "", targetPath);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => {
+      if (window.location.pathname === "/3d") {
+        setAuthenticated(true);
+        setScreen("3d");
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
       const next = await apiClient.getState();
       setAppState(next);
-      setEventNameInput(next.problem.eventName);
       setErrorMsg(null);
     } catch (err: any) {
-      setErrorMsg(err?.message || "Failed to load state");
+      setErrorMsg(err?.message || "Failed to load state from backend");
     }
   }, []);
 
@@ -46,7 +69,7 @@ export function App() {
     });
   }, [appState?.problem?.eventId, refresh]);
 
-  const runAction = async (fn: () => Promise<FullAppState>) => {
+  const runAction = async (fn: () => Promise<FullAppState>): Promise<void> => {
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -61,181 +84,194 @@ export function App() {
 
   if (!appState) {
     return (
-      <main className="container">
-        <h1>{t.appTitle}</h1>
-        <p>{errorMsg || "Loading Shaadi Seating Solver..."}</p>
+      <main className="min-h-screen flex items-center justify-center bg-ivory-100 p-6">
+        <Card className="max-w-md w-full">
+          <CardHeader>
+            <CardTitle>Shaadi Seating Solver</CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm text-navy-700/80">
+            {errorMsg ? (
+              <div className="space-y-3">
+                <p className="text-red-700">{errorMsg}</p>
+                <Button onClick={refresh} size="sm">Retry</Button>
+              </div>
+            ) : (
+              "Loading winter wedding workspace..."
+            )}
+          </CardContent>
+        </Card>
       </main>
     );
   }
 
-  const navItems: Array<{ id: Screen; label: string }> = [
-    { id: "event", label: t.navEvent },
-    { id: "venue", label: t.navVenue },
-    { id: "guests", label: t.navGuests },
-    { id: "rules", label: t.navRules },
-    { id: "plan", label: t.navPlan },
-    { id: "versions", label: t.navVersions },
-    { id: "exports", label: t.navExports },
-  ];
+  const guestCount = appState.problem.guests.length;
+  const tableCount = appState.derivedTables.length;
+
+  if (!authenticated) {
+    return (
+      <LoginPage
+        tables={appState.derivedTables}
+        onExploreDemo={() => {
+          setUserEmail(null);
+          setAuthenticated(true);
+          navigateScreen("overview");
+        }}
+        onExplore3D={() => {
+          setUserEmail(null);
+          setAuthenticated(true);
+          navigateScreen("3d");
+        }}
+        onSignedIn={(email) => {
+          setUserEmail(email);
+          setAuthenticated(true);
+          navigateScreen("overview");
+        }}
+      />
+    );
+  }
+
+  const hasRules =
+    (appState.problem.rules.keepApart?.length ?? 0) > 0 ||
+    (appState.problem.rules.mustSitTogether?.length ?? 0) > 0 ||
+    (appState.problem.rules.pins?.length ?? 0) > 0;
+
+  const solvePlan = async () => {
+    await runAction(async () => {
+      const result = await apiClient.solve(profileInput, false);
+      return result;
+    });
+  };
+
+  const attending = appState.problem.guests.length;
+  const seated = Object.keys(appState.activePlan?.assignments || {}).length;
+  const unseated = Math.max(0, attending - seated);
+  const hardConflicts = appState.activePlan?.violations.filter((v) => v.severity === "HARD").length ?? 0;
+
+  const totalCapacity = appState.derivedTables.reduce((sum, t) => sum + t.capacity, 0);
 
   return (
-    <ThemeProvider>
-      <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
-        <header className="app-header">
-          <div>
-            <h1>{t.appTitle}</h1>
-            <div className="sub">
-              {appState.problem.eventName} · {appState.problem.guests.length} guests · {appState.derivedTables.length} tables
+    <AppShell
+      screen={screen}
+      onNavigate={navigateScreen}
+      eventName={appState.problem.eventName}
+      guestCount={guestCount}
+      tableCount={tableCount}
+      totalCapacity={totalCapacity}
+      hasActivePlan={Boolean(appState.activePlan)}
+      hasPendingChange={Boolean(appState.pendingRepair)}
+      hasSavedVersions={appState.versions.length > 0}
+      hasRules={hasRules}
+      isAmplify={isAmplifyLive()}
+      userEmail={userEmail}
+      lang={lang}
+      onToggleLang={() => setLang((l) => (l === "en" ? "hi" : "en"))}
+      onSignOut={async () => {
+        if (isAmplifyLive() && userEmail) {
+          try { await signOut(); } catch (err: any) { setErrorMsg(err?.message || "Could not sign out"); return; }
+        }
+        setAuthenticated(false);
+        setUserEmail(null);
+      }}
+    >
+      {errorMsg && (
+        <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          {errorMsg}
+        </div>
+      )}
+
+      {(screen === "overview" || screen === "venue") && (
+        <OverviewAndVenue
+          mode={screen}
+          problem={appState.problem}
+          derivedTables={appState.derivedTables}
+          activePlan={appState.activePlan}
+          pendingDiagnosis={appState.pendingDiagnosis}
+          runState={appState.runState}
+          busy={busy}
+          selectedTableId={selectedTableId}
+          onSelectTable={setSelectedTableId}
+          onSolve={solvePlan}
+          onSaveVenue={(v) => runAction(() => apiClient.updateVenue(v))}
+          onApplyRelaxation={(kind, params) => runAction(() => apiClient.applyRelaxation(kind, params))}
+        />
+      )}
+
+      {screen === "3d" && (
+        <Suspense
+          fallback={
+            <div className="flex h-[calc(100vh-88px)] items-center justify-center bg-navy-950 text-ivory-100 text-sm">
+              Loading 3D Hall Preview...
             </div>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span className="badge badge-info">
-              <Cloud size={12} /> {isAmplifyLive() ? "Amplify AppSync Live" : "Local FastAPI + CP-SAT"}
-            </span>
-            <button
-              type="button"
-              aria-label="Toggle language between English and Hindi"
-              className="btn btn-outline btn-sm"
-              onClick={() => setLang((l) => (l === "en" ? "hi" : "en"))}
-            >
-              <Globe size={13} /> {lang === "en" ? "EN / हिन्दी" : "हिन्दी / EN"}
-            </button>
-          </div>
-        </header>
+          }
+        >
+          <Hall3DPreviewPage
+            problem={appState.problem}
+            derivedTables={appState.derivedTables}
+            activePlan={appState.activePlan}
+            selectedTableId={selectedTableId}
+            onSelectTable={setSelectedTableId}
+            onGo2D={() => navigateScreen("venue")}
+          />
+        </Suspense>
+      )}
 
-        <nav className="nav-bar" aria-label="Primary application screens">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`nav-btn ${screen === item.id ? "active" : ""}`}
-              onClick={() => setScreen(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
+      {screen === "guests" && (
+        <GuestsView
+          problem={appState.problem}
+          activePlan={appState.activePlan}
+          busy={busy}
+          onImportCsv={(file) => runAction(() => apiClient.importGuestsCsv(file))}
+          onAddKeepApart={(rule) => runAction(() => apiClient.addKeepApart(rule))}
+          onPinGuest={(gid, tid) => runAction(() => apiClient.setPin(gid, tid))}
+        />
+      )}
 
-        <main className="container">
-          {errorMsg && <div className="alert alert-err">{errorMsg}</div>}
+      {screen === "rules" && (
+        <RulesView
+          problem={appState.problem}
+          busy={busy}
+          onAddKeepApart={(rule) => runAction(() => apiClient.addKeepApart(rule))}
+          onDeleteKeepApart={(id) => runAction(() => apiClient.deleteKeepApart(id))}
+          onPinGuest={(gid, tid) => runAction(() => apiClient.setPin(gid, tid))}
+          onParseNatural={(text) => apiClient.parseNaturalRules(text)}
+        />
+      )}
 
-          {screen === "event" && (
-            <div className="card">
-              <h2 style={{ marginTop: 0 }}>Event Setup</h2>
-              <div style={{ display: "grid", gap: 12, maxWidth: 520 }}>
-                <label>
-                  Event Name
-                  <input
-                    aria-label="Event Name"
-                    className="input"
-                    value={eventNameInput}
-                    onChange={(e) => setEventNameInput(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Weight Profile
-                  <select
-                    aria-label="Weight Profile"
-                    className="select"
-                    value={profileInput}
-                    onChange={(e) => setProfileInput(e.target.value)}
-                  >
-                    <option value="balanced">Balanced (Comfort + Fairness + Cohesion)</option>
-                    <option value="comfort_first">Comfort First (Elders &amp; Warmth Priority)</option>
-                    <option value="family_cohesion_first">Family Cohesion First</option>
-                  </select>
-                </label>
-                <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <input
-                    type="checkbox"
-                    checked={useSeedInput}
-                    onChange={(e) => setUseSeedInput(e.target.checked)}
-                  />
-                  Populate deterministic 400-guest / 46-table winter hall seed
-                </label>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(async () => {
-                        const res = await apiClient.createEvent(eventNameInput, useSeedInput, profileInput);
-                        setScreen("guests");
-                        return res;
-                      })
-                    }
-                  >
-                    Create / Update Event
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-accent"
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(async () => {
-                        const res = await apiClient.solve(profileInput, false);
-                        setScreen("plan");
-                        return res;
-                      })
-                    }
-                  >
-                    Solve &amp; Open Plan
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
+      {screen === "plan" && (
+        <SeatingPlanScreen
+          problem={appState.problem}
+          derivedTables={appState.derivedTables}
+          activePlan={appState.activePlan}
+          busy={busy}
+          onSolve={solvePlan}
+          onValidateEdit={(gid, tid) => apiClient.validateEdit(gid, tid)}
+          onCommitEdit={(gid, tid) => runAction(() => apiClient.commitEdit(gid, tid))}
+        />
+      )}
 
-          {screen === "venue" && (
-            <VenueEditor
-              problem={appState.problem}
-              derivedTables={appState.derivedTables}
-              onSaveVenue={(v) => runAction(() => apiClient.updateVenue(v))}
-              busy={busy}
-            />
-          )}
+      {screen === "changes" && (
+        <ChangesView
+          problem={appState.problem}
+          derivedTables={appState.derivedTables}
+          activePlan={appState.activePlan}
+          pendingRepair={appState.pendingRepair}
+          pendingDiagnosis={appState.pendingDiagnosis}
+          runState={appState.runState}
+          busy={busy}
+          onSubmitRsvp={(ch) => runAction(() => apiClient.submitRsvp(ch))}
+          onDecideRsvp={(approved) => runAction(() => apiClient.decideRsvp(approved))}
+          onCloseTableAndRepair={(venue) =>
+            runAction(async () => {
+              await apiClient.updateVenue(venue);
+              return apiClient.solve(profileInput, false);
+            })
+          }
+          onApplyRelaxation={(kind, params) => runAction(() => apiClient.applyRelaxation(kind, params))}
+        />
+      )}
 
-          {(screen === "guests" || screen === "rules") && (
-            <RulesAndGuests
-              mode={screen}
-              problem={appState.problem}
-              activePlan={appState.activePlan}
-              onImportCsv={(file) => runAction(() => apiClient.importGuestsCsv(file))}
-              onAddKeepApart={(r) => runAction(() => apiClient.addKeepApart(r))}
-              onDeleteKeepApart={(id) => runAction(() => apiClient.deleteKeepApart(id))}
-              onParseNatural={(txt) => apiClient.parseNaturalRules(txt)}
-              onPinGuest={(gid, tid) => runAction(() => apiClient.setPin(gid, tid))}
-              busy={busy}
-            />
-          )}
-
-          {screen === "plan" && (
-            <SeatingPlanView
-              lang={lang}
-              problem={appState.problem}
-              derivedTables={appState.derivedTables}
-              activePlan={appState.activePlan}
-              pendingRepair={appState.pendingRepair}
-              pendingDiagnosis={appState.pendingDiagnosis}
-              runState={appState.runState}
-              onSolve={() => runAction(() => apiClient.solve(profileInput, false))}
-              onValidateEdit={(gid, tid) => apiClient.validateEdit(gid, tid)}
-              onCommitEdit={(gid, tid) => runAction(() => apiClient.commitEdit(gid, tid))}
-              onPinGuest={(gid, tid) => runAction(() => apiClient.setPin(gid, tid))}
-              onSubmitRsvp={(ch) => runAction(() => apiClient.submitRsvp(ch))}
-              onDecideRsvp={(ok) => runAction(() => apiClient.decideRsvp(ok))}
-              onApplyRelaxation={(k, p) => runAction(() => apiClient.applyRelaxation(k, p))}
-              busy={busy}
-            />
-          )}
-
-          {(screen === "versions" || screen === "exports") && (
-            <VersionsAndExports mode={screen} versions={appState.versions} />
-          )}
-        </main>
-      </div>
-    </ThemeProvider>
+      {screen === "export" && <ExportView versions={appState.versions} />}
+    </AppShell>
   );
 }
 

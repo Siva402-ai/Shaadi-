@@ -1,8 +1,9 @@
 .venv/
+.venv314/
 __pycache__/
 *.pyc
-*.egg-info/
 .pytest_cache/
+*.egg-info/
 .hypothesis/
 node_modules/
 dist/

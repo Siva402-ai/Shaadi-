@@ -1,19 +1,19 @@
 :root {
-  --bg: #f7f4ee;
+  --bg: #f5f7f8;
   --surface: #ffffff;
-  --surface-alt: #efe9de;
-  --border: #cfc4b4;
-  --text: #1c1511;
-  --muted: #4b3f36;
-  --primary: #7c1c36;
+  --surface-alt: #f1f4f5;
+  --border: #dfe5e8;
+  --text: #172936;
+  --muted: #61717a;
+  --primary: #153443;
   --primary-text: #ffffff;
-  --accent: #9a4a0b;
-  --emerald: #135d44;
+  --accent: #bb681f;
+  --emerald: #24735c;
   --danger: #9f1212;
   --danger-bg: #fef2f2;
   --info-bg: #edf4fb;
   --info: #184369;
-  --radius: 12px;
+  --radius: 18px;
 }
 
 * {
@@ -24,7 +24,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: "Segoe UI", Inter, system-ui, sans-serif;
   line-height: 1.45;
 }
 
@@ -38,9 +38,9 @@ a:focus-visible,
 }
 
 .app-header {
-  background: #2f101a;
-  color: #ffffff;
-  padding: 14px 22px;
+  background: #ffffff;
+  color: var(--text);
+  padding: 30px 38px 23px;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -50,12 +50,13 @@ a:focus-visible,
 
 .app-header h1 {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: clamp(1.5rem, 2vw, 2rem);
+  letter-spacing: -0.035em;
 }
 
 .app-header .sub {
   font-size: 0.82rem;
-  color: #f3e6db;
+  color: var(--muted);
 }
 
 .nav-bar {
@@ -84,17 +85,18 @@ a:focus-visible,
 }
 
 .container {
-  max-width: 1440px;
+  max-width: 1600px;
   margin: 0 auto;
-  padding: 18px 22px 40px;
+  padding: 28px 38px 60px;
 }
 
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 16px;
+  padding: 22px;
   margin-bottom: 16px;
+  box-shadow: 0 8px 30px rgba(20, 44, 57, .035);
 }
 
 .btn {
@@ -232,14 +234,45 @@ a:focus-visible,
   margin-bottom: 6px;
 }
 
-.droppable-table-card {
-  border: 2px dashed var(--border);
-  border-radius: 10px;
-  padding: 8px 10px;
-  background: #fcfaf6;
-}
-
-.droppable-table-card.over {
-  border-color: var(--emerald);
-  background: #ecfdf5;
-}
+.app-shell { min-height: 100vh; display: grid; grid-template-columns: 248px minmax(0, 1fr); }
+.app-sidebar { background: #102b39; color: #f6fafb; padding: 26px 16px; display: flex; flex-direction: column; min-height: 100vh; }
+.app-main { min-width: 0; }
+.brand { display: flex; align-items: center; gap: 11px; padding: 5px 12px 35px; font-size: 1.35rem; letter-spacing: -.04em; }
+.brand strong, .brand small { display: block; line-height: 1.05; }
+.brand small { font-size: .58rem; letter-spacing: .17em; color: #a9c1ca; margin-top: 4px; font-weight: 800; }
+.brand-mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; color: #ffce8d; background: #254858; font-size: 1.35rem; }
+.sidebar-caption, .eyebrow { font-size: .67rem; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+.sidebar-caption { color: #7fa2b1; padding: 0 13px 12px; }
+.eyebrow { color: #a35c21; margin-bottom: 9px; }
+.sidebar-nav { display: grid; gap: 5px; }
+.sidebar-nav .nav-btn { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 0; border-radius: 11px; color: #c0d1d7; text-align: left; font-size: .89rem; }
+.sidebar-nav .nav-btn.active { background: #2b4a57; color: #fff; box-shadow: inset 3px 0 #e6a259; }
+.sidebar-nav .nav-btn:hover { background: #254452; color: #fff; }
+.sidebar-note { display: flex; gap: 10px; align-items: start; margin-top: auto; padding: 15px 11px; border: 1px solid #385869; border-radius: 12px; color: #f9e2bd; font-size: .82rem; }
+.sidebar-note small { color: #a9c1ca; line-height: 1.5; }
+.app-header .badge-info { background: #e7f3f5; color: #205063; }
+.hero-panel { position: relative; overflow: hidden; display: flex; justify-content: space-between; min-height: 218px; padding: 32px 38px; border-radius: 20px; color: #fff; background: linear-gradient(110deg, #173746, #244d5d 70%, #55706f); margin-bottom: 18px; }
+.hero-panel .eyebrow { color: #eeb87c; }
+.hero-panel h2 { margin: 0 0 10px; font-size: clamp(1.6rem, 2.3vw, 2.25rem); letter-spacing: -.04em; }
+.hero-panel p { max-width: 620px; color: #cde0e3; margin: 0 0 22px; }
+.hero-panel .btn { padding: 11px 17px; }
+.hero-ornament { font-size: 13rem; line-height: .8; opacity: .12; transform: rotate(-15deg); margin: 0 30px; }
+.overview-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
+.stat-card { background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 18px 21px; display: flex; flex-direction: column; gap: 5px; }
+.stat-card span { color: var(--muted); font-size: .8rem; font-weight: 650; }
+.stat-card strong { font-size: 1.7rem; letter-spacing: -.04em; }
+.stat-card .stat-status { font-size: 1.27rem; padding-top: 7px; }
+.stat-card small { color: #73838c; }
+.section-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 17px; }
+.section-heading h2 { margin: 0; letter-spacing: -.025em; }
+.journey-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.journey-grid button { position: relative; display: flex; flex-direction: column; gap: 9px; min-height: 150px; text-align: left; padding: 17px; background: #f7f9f9; border: 1px solid var(--border); border-radius: 13px; color: var(--text); cursor: pointer; }
+.journey-grid button:hover { border-color: #c6884f; background: #fffaf4; }
+.journey-grid button b { color: #a76024; font-size: .73rem; }
+.journey-grid button strong { font-size: .95rem; }
+.journey-grid button span { color: var(--muted); font-size: .8rem; line-height: 1.4; }
+.journey-grid button svg { position: absolute; top: 16px; right: 16px; color: #a76024; }
+.setup-card { margin-top: 20px; }
+.setup-card p { color: var(--muted); }
+@media (max-width: 1050px) { .overview-stats, .journey-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 740px) { .app-shell { display: block; } .app-sidebar { min-height: auto; padding: 12px; } .brand { padding: 5px 8px 12px; } .sidebar-caption, .sidebar-note { display: none; } .sidebar-nav { display: flex; overflow-x: auto; } .sidebar-nav .nav-btn { white-space: nowrap; width: auto; } .app-header { padding: 20px; } .container { padding: 20px; } .overview-stats { grid-template-columns: repeat(2, 1fr); } .journey-grid { grid-template-columns: 1fr; } .hero-ornament { display: none; } }

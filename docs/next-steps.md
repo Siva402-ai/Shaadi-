@@ -27,7 +27,7 @@ python -m venv .venv
 Set-Location services\seating_core; ..\..\.venv\Scripts\python.exe -m pytest -v; Set-Location ..\..
 
 # 3. Amplify / CDK checks (no AWS credentials needed for synth assertions)
-npm install --no-audit --no-fund
+npm ci
 npm run typecheck:amplify
 npm run test:amplify
 npm run test:cdk

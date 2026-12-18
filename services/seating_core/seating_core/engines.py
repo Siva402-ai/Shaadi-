@@ -183,6 +183,23 @@ class CpSatEngine(SolverEngine):
       Stage 3: Optimize remaining weighted soft terms (S1, S3-S9)
     """
 
+    DEFAULT_SEED = 42
+    DEFAULT_WORKERS = 4
+
+    @classmethod
+    def _configure_solver(
+        cls,
+        solver: cp_model.CpSolver,
+        max_time_s: float,
+        relative_gap_limit: Optional[float] = None,
+    ) -> None:
+        solver.parameters.max_time_in_seconds = max_time_s
+        solver.parameters.num_search_workers = cls.DEFAULT_WORKERS
+        solver.parameters.random_seed = cls.DEFAULT_SEED
+        solver.parameters.interleave_search = True
+        if relative_gap_limit is not None:
+            solver.parameters.relative_gap_limit = relative_gap_limit
+
     def solve(
         self,
         problem: SeatingProblem,
@@ -200,7 +217,7 @@ class CpSatEngine(SolverEngine):
         hops = compute_table_hop_distances(tables)
         units, guest_to_unit, _ = build_solver_units(prob, tables)
 
-        budget = float(time_budget_s if time_budget_s is not None else (prob.timeBudgetSeconds or 45.0))
+        budget = min(30.0, float(time_budget_s if time_budget_s is not None else (prob.timeBudgetSeconds or 30.0)))
         open_tables = [t for t in tables if not t.closed]
         table_idx = {t.id: idx for idx, t in enumerate(tables)}
         open_t_indices = [idx for idx, t in enumerate(tables) if not t.closed]
@@ -208,6 +225,29 @@ class CpSatEngine(SolverEngine):
         party_units: Dict[str, List[int]] = defaultdict(list)
         for ui, u in enumerate(units):
             party_units[u.party_id].append(ui)
+        guest_by_id = {g.id: g for g in prob.guests}
+        has_warm_requests = any(g.prefersWarm for g in prob.guests)
+        warm_indices = {i for i, t in enumerate(tables) if not t.closed and not t.draughtRisk and t.tier == "A"}
+        warm_requests = sum(bool(g.prefersWarm) for g in prob.guests)
+        mandatory_warm_nonrequests = sum(
+            1 for g in prob.guests
+            if not g.prefersWarm and g.pinnedTable in {tables[i].id for i in warm_indices}
+        )
+        warm_lower_bound = max(0, warm_requests - max(0, sum(tables[i].capacity for i in warm_indices) - mandatory_warm_nonrequests))
+        required_equivalents = sum(2 if g.wheelchair else 1 for g in prob.guests)
+        open_capacity = sum(t.capacity for t in tables if not t.closed)
+        if required_equivalents > open_capacity:
+            summary, suggestions = _build_suggestions(prob, tables, ["capacity"])
+            return SeatingPlan(
+                planId=f"plan-{uuid.uuid4().hex[:8]}", versionNumber=version_number,
+                source=source, engine="CpSatEngine", weightProfile=prob.weightProfile or "balanced",
+                status="INFEASIBLE", wallTimeSeconds=round(time.perf_counter() - t_start, 3),
+                assignments={}, derivedTables=_table_refs(tables),
+                scoreBreakdown=compute_score_breakdown(prob, tables, {}), violations=[],
+                explanations={}, diagnosis=InfeasibilityDiagnosis(
+                    summary=summary, failedConstraintGroups=["capacity"], suggestions=suggestions,
+                ).model_dump(),
+            )
 
         # Pin / fixed constraints per unit
         fixed_unit_table: Dict[int, str] = {}
@@ -384,6 +424,15 @@ class CpSatEngine(SolverEngine):
             return m, x, assump_map
 
         model0, x0, assump_map = build_base_model(with_assumptions=True)
+        if base_assignments:
+            for ui, u in enumerate(units):
+                if ui in fixed_unit_table:
+                    continue
+                prev_tids = {base_assignments[gid].tableId for gid in u.guest_ids if gid in base_assignments}
+                if len(prev_tids) == 1:
+                    ti = table_idx.get(next(iter(prev_tids)))
+                    if ti is not None and not tables[ti].closed and (ui, ti) in x0:
+                        model0.add_hint(x0[(ui, ti)], 1)
         # Quick check if any unit has zero allowed tables
         empty_units = [u.unit_id for ui, u in enumerate(units) if not any((ui, ti) in x0 for ti in range(len(tables)))]
         if empty_units:
@@ -409,11 +458,19 @@ class CpSatEngine(SolverEngine):
             )
 
         solver0 = cp_model.CpSolver()
-        solver0.parameters.max_time_in_seconds = max(3.0, budget * 0.25)
-        solver0.parameters.num_search_workers = 4
+        self._configure_solver(solver0, max(3.0, budget * 0.5))
         st0 = solver0.solve(model0)
 
         if st0 not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            if st0 != cp_model.INFEASIBLE:
+                return SeatingPlan(
+                    planId=f"plan-{uuid.uuid4().hex[:8]}", versionNumber=version_number,
+                    source=source, engine="CpSatEngine", weightProfile=prob.weightProfile or "balanced",
+                    status="UNKNOWN", wallTimeSeconds=round(time.perf_counter() - t_start, 3),
+                    assignments={}, derivedTables=_table_refs(tables),
+                    scoreBreakdown=compute_score_breakdown(prob, tables, {}), violations=[],
+                    explanations={}, diagnosis={"summary": "Feasibility was not established within the time limit; this is not a proof of infeasibility.", "failedConstraintGroups": [], "suggestions": []},
+                )
             suff = solver0.sufficient_assumptions_for_infeasibility() if st0 == cp_model.INFEASIBLE else []
             failed_groups = sorted({assump_map[idx] for idx in suff if idx in assump_map}) or ["capacity"]
             msg, suggs = _build_suggestions(prob, tables, failed_groups)
@@ -479,7 +536,7 @@ class CpSatEngine(SolverEngine):
         # --- Stage 1: Maximize safety margin for hard-need units (skip in constrained repair to preserve sub-second repair latency) ---
         hard_need_units = [ui for ui, u in enumerate(units) if u.has_cold_sensitive or u.wheelchair_count > 0 or u.has_mobility_walk_limit]
         stage1_margin = opt_model.new_int_var(-50, 100, "stage1_margin")
-        if hard_need_units and not fixed_guests:
+        if hard_need_units and not fixed_guests and not has_warm_requests:
             for ui in hard_need_units:
                 margin_expr = sum(
                     int(round((tables[ti].warmth - warmth_floor) * 10)) * x[(ui, ti)]
@@ -490,9 +547,7 @@ class CpSatEngine(SolverEngine):
             apply_hints(best_table_map)
             opt_model.maximize(stage1_margin)
             s1 = cp_model.CpSolver()
-            s1.parameters.max_time_in_seconds = max(2.0, min(4.0, budget * 0.15))
-            s1.parameters.relative_gap_limit = 0.02
-            s1.parameters.num_search_workers = 4
+            self._configure_solver(s1, max(2.0, min(4.0, budget * 0.15)), relative_gap_limit=0.02)
             if s1.solve(opt_model) in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                 best_m = s1.value(stage1_margin)
                 for ui in range(len(units)):
@@ -505,7 +560,7 @@ class CpSatEngine(SolverEngine):
         # --- Stage 2: Fairness (S2) ---
         high_need_units = [ui for ui, u in enumerate(units) if u.need_score >= 7.0]
         min_fair_warmth = opt_model.new_int_var(0, 100, "min_fair_warmth")
-        if high_need_units and not fixed_guests:
+        if high_need_units and not fixed_guests and not has_warm_requests:
             for ui in high_need_units:
                 w_expr = sum(
                     int(round(tables[ti].warmth * 10)) * x[(ui, ti)]
@@ -516,9 +571,7 @@ class CpSatEngine(SolverEngine):
             apply_hints(best_table_map)
             opt_model.maximize(min_fair_warmth)
             s2 = cp_model.CpSolver()
-            s2.parameters.max_time_in_seconds = max(2.0, min(4.0, budget * 0.15))
-            s2.parameters.relative_gap_limit = 0.02
-            s2.parameters.num_search_workers = 4
+            self._configure_solver(s2, max(2.0, min(4.0, budget * 0.15)), relative_gap_limit=0.02)
             if s2.solve(opt_model) in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                 best_f = s2.value(min_fair_warmth)
                 for ui in range(len(units)):
@@ -531,13 +584,33 @@ class CpSatEngine(SolverEngine):
         # --- Stage 3: Weighted soft objective (S1, S2 inversion penalty, S3-S9) ---
         pw = PROFILE_WEIGHTS.get(prob.weightProfile or "balanced", PROFILE_WEIGHTS["balanced"])
         obj_terms = []
+        non_warm_pos_bound = 0
+        total_warm_weight = 0
+        max_req_weight = 100_000_000
+        if has_warm_requests and not base_assignments:
+            for g in prob.guests:
+                if g.prefersWarm:
+                    w_g = 200_000_000 if g.coldSensitive and g.needsConfirmedByOrganizer else 100_000_000
+                    total_warm_weight += w_g
+                    if w_g > max_req_weight:
+                        max_req_weight = w_g
 
         for ui, u in enumerate(units):
+            unit_max_non_warm = 0
             for ti, t in enumerate(tables):
                 v = x.get((ui, ti))
                 if v is None:
                     continue
                 coeff = 0
+                warm_coeff = 0
+                # Explicit warmth requests outrank all legacy soft terms. A confirmed
+                # draught-sensitive request has twice the preference weight.
+                if has_warm_requests and ti in warm_indices:
+                    warm_coeff = sum(
+                        200_000_000 if guest_by_id[gid].coldSensitive and guest_by_id[gid].needsConfirmedByOrganizer else 100_000_000
+                        for gid in u.guest_ids if guest_by_id[gid].prefersWarm
+                    )
+                    coeff += warm_coeff
                 # S1: need * warmth
                 coeff += int(round(u.need_score * t.warmth * pw["warmth"] / 10.0))
                 # S2: extra reward for high closeness getting Tier A, penalty if Tier C
@@ -553,14 +626,33 @@ class CpSatEngine(SolverEngine):
                     coeff -= int(round((t.distRestroom + t.distEntrance * 0.5) * pw["restroom"] / 10.0))
                 # S9: stability penalty in repair mode
                 if base_assignments:
-                    prev_tids = {base_assignments[gid].tableId for gid in u.guest_ids if gid in base_assignments}
-                    if t.id in prev_tids:
-                        stab = 4500 if (u.pinned_tables or u.has_cold_sensitive) else 1200
-                        coeff += stab
+                    if has_warm_requests:
+                        coeff += 100_000_000_000 * sum(
+                            base_assignments[gid].tableId == t.id for gid in u.guest_ids if gid in base_assignments
+                        )
+                    else:
+                        prev_tids = {base_assignments[gid].tableId for gid in u.guest_ids if gid in base_assignments}
+                        if t.id in prev_tids:
+                            stab = 4500 if (u.pinned_tables or u.has_cold_sensitive) else 1200
+                            coeff += stab
+                else:
+                    unit_max_non_warm = max(unit_max_non_warm, coeff - warm_coeff)
                 if coeff != 0:
                     obj_terms.append(coeff * v)
+            non_warm_pos_bound += unit_max_non_warm
 
         # S4: Side clustering (minimize distinct tables per side beyond minimum)
+        # Fairness tie-break: after the request count, prefer covering more
+        # distinct families. This cannot override one weighted request.
+        if has_warm_requests:
+            for pid, u_indices in party_units.items():
+                warm_vars = [x[(ui, ti)] for ui in u_indices for ti in warm_indices
+                             if (ui, ti) in x and any(guest_by_id[gid].prefersWarm for gid in units[ui].guest_ids)]
+                if warm_vars:
+                    covered = opt_model.new_bool_var(f"warm_family_{pid}")
+                    opt_model.add(covered <= sum(warm_vars))
+                    obj_terms.append(10_000 * covered)
+                    non_warm_pos_bound += 10_000
         for side_val in ("bride", "groom"):
             side_units = [ui for ui, u in enumerate(units) if u.side == side_val]
             if len(side_units) >= 2:
@@ -582,20 +674,21 @@ class CpSatEngine(SolverEngine):
                 has_free = opt_model.new_bool_var(f"free_{ti}")
                 opt_model.add(sum(c * v for c, v in col) <= t.capacity - 1).only_enforce_if(has_free)
                 obj_terms.append(pw["slack"] * 12 * has_free)
+                non_warm_pos_bound += pw["slack"] * 12
             if t.capacity >= 8 and not t.draughtRisk:
                 has_pocket = opt_model.new_bool_var(f"pocket4_{ti}")
                 opt_model.add(sum(c * v for c, v in col) <= t.capacity - 4).only_enforce_if(has_pocket)
                 obj_terms.append(pw["slack"] * 30 * has_pocket)
+                non_warm_pos_bound += pw["slack"] * 30
 
         if obj_terms:
             opt_model.maximize(sum(obj_terms))
 
         apply_hints(best_table_map)
-        remaining_s = max(2.0, min(12.0, budget - (time.perf_counter() - t_start)))
+        remaining_s = max(0.1, budget - (time.perf_counter() - t_start))
         s3 = cp_model.CpSolver()
-        s3.parameters.max_time_in_seconds = remaining_s
-        s3.parameters.relative_gap_limit = 0.02
-        s3.parameters.num_search_workers = 4
+        s3_gap = 0.0 if base_assignments else 0.02
+        self._configure_solver(s3, remaining_s, relative_gap_limit=s3_gap)
         st3 = s3.solve(opt_model)
 
         if st3 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
@@ -605,8 +698,14 @@ class CpSatEngine(SolverEngine):
                         best_table_map[ui] = ti
                         break
             status_str = "OPTIMAL" if st3 == cp_model.OPTIMAL else "FEASIBLE"
+            solver_objective = float(s3.objective_value)
+            solver_bound = float(s3.best_objective_bound)
+            solver_gap = max(0.0, (solver_bound - solver_objective) / max(1.0, abs(solver_objective)))
         else:
             status_str = "FEASIBLE"
+            solver_objective = None
+            solver_bound = None
+            solver_gap = None
 
         guest_table_map: Dict[str, str] = {}
         for ui, u in enumerate(units):
@@ -617,6 +716,16 @@ class CpSatEngine(SolverEngine):
         assignments = SeatAllocator().allocate(tables, prob.guests, guest_table_map, prob.rules)
         breakdown = compute_score_breakdown(prob, tables, assignments, hops)
 
+        warm_unmet = sum(
+            bool(g.prefersWarm) and guest_table_map.get(g.id) not in {tables[i].id for i in warm_indices}
+            for g in prob.guests
+        )
+        warm_requests_best_bound: Optional[int] = None
+        if has_warm_requests and not base_assignments and solver_bound is not None:
+            min_unmet_weight = max(0.0, total_warm_weight - (solver_bound - non_warm_pos_bound))
+            raw_bound = math.ceil(max(0.0, round(min_unmet_weight, 4) / max_req_weight - 1e-9))
+            warm_requests_best_bound = max(warm_lower_bound, min(warm_requests, raw_bound))
+
         plan = SeatingPlan(
             planId=f"plan-{uuid.uuid4().hex[:8]}",
             versionNumber=version_number,
@@ -625,6 +734,12 @@ class CpSatEngine(SolverEngine):
             weightProfile=prob.weightProfile or "balanced",
             status=status_str,  # type: ignore[arg-type]
             wallTimeSeconds=round(time.perf_counter() - t_start, 3),
+            solverObjective=solver_objective,
+            solverBound=solver_bound,
+            solverGap=solver_gap,
+            warmRequestLowerBound=warm_lower_bound,
+            warmRequestsBestBound=warm_requests_best_bound,
+            warmRequestsUnmet=warm_unmet,
             assignments=assignments,
             derivedTables=_table_refs(tables),
             scoreBreakdown=breakdown,

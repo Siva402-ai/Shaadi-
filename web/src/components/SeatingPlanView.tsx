@@ -262,7 +262,7 @@ export const SeatingPlanView: React.FC<Props> = ({
       {/* Solve Progress Timeline */}
       <div className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
         <div>
-          <strong>Step Functions Pipeline Status:</strong>{" "}
+          <strong>Seating run:</strong>{" "}
           <span className={`badge ${runState.status === "SUCCEEDED" ? "badge-ok" : runState.status === "FAILED" ? "badge-err" : "badge-info"}`}>
             {runState.status} · {runState.stage}
           </span>
@@ -285,6 +285,16 @@ export const SeatingPlanView: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {activePlan && <div className="card" aria-label="Solver result and warm requests">
+        <strong>{activePlan.status}</strong> · {activePlan.wallTimeSeconds?.toFixed(2)} s
+        {activePlan.solverGap != null && <> · Objective gap {(activePlan.solverGap * 100).toFixed(2)}%</>}
+        <div style={{ color: "var(--muted)", marginTop: 6 }}>
+          Warm requests unmet: <strong>{activePlan.warmRequestsUnmet ?? 0}</strong>
+          {activePlan.warmRequestsBestBound != null && <> · Solver best bound: <strong>{activePlan.warmRequestsBestBound}</strong> unmet</>}
+          {" "}· Theoretical lower bound: <strong>{activePlan.warmRequestLowerBound ?? 0}</strong>. The bound counts warm seats after mandatory pins; family grouping can raise the true minimum.
+        </div>
+      </div>}
 
       {/* Infeasibility Diagnosis & Relaxation Prompt */}
       {pendingDiagnosis && (
@@ -320,7 +330,7 @@ export const SeatingPlanView: React.FC<Props> = ({
                 Proposed Late-RSVP Diff (Level {repairDiff?.levelUsed})
               </h3>
               <div style={{ fontSize: "0.86rem" }}>
-                Move <strong>{repairDiff?.movedGuestCount ?? 0}</strong> guest(s) across{" "}
+                Add <strong>{repairDiff?.addedGuestCount ?? 0}</strong>, move <strong>{repairDiff?.movedGuestCount ?? 0}</strong> existing guest(s), remove <strong>{repairDiff?.removedGuestCount ?? 0}</strong>. Moved parties: {" "}
                 <strong>{repairDiff?.movedPartyCount ?? 0}</strong> party(ies); keep{" "}
                 <strong>{repairDiff?.unchangedGuestCount ?? 0}</strong> unchanged.
               </div>

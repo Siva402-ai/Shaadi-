@@ -31,19 +31,15 @@ class PartyUnit:
 
 
 def normalize_problem_guests(problem: SeatingProblem) -> SeatingProblem:
-    """Enforce derived domain defaults such as coldSensitive for age >= 70 or infants (< 3)."""
+    """Keep organizer-provided needs and synchronize explicit pin rules."""
     updated_guests: List[Guest] = []
     pin_by_guest = {p.guestId: p.tableId for p in (problem.rules.pins or [])}
 
     for g in problem.guests:
-        is_infant = bool(g.infant) or g.age < 3
-        cold = bool(g.coldSensitive) or g.age >= 70 or is_infant
         pinned = g.pinnedTable or pin_by_guest.get(g.id)
         updated_guests.append(
             g.model_copy(
                 update={
-                    "infant": is_infant,
-                    "coldSensitive": cold,
                     "pinnedTable": pinned,
                 }
             )

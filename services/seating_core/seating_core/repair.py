@@ -133,12 +133,16 @@ def compute_repair_diff(
     guest_map = {g.id: g for g in problem_after.guests}
     moves: List[MoveEntry] = []
     unchanged = 0
+    added = 0
+    moved_count = 0
+    removed = 0
     moved_parties: Set[str] = set()
 
     for gid, g in guest_map.items():
         old_a = base_plan.assignments.get(gid)
         new_a = new_assignments.get(gid)
         if old_a is None and new_a is not None:
+            added += 1
             moves.append(
                 MoveEntry(
                     guestId=gid,
@@ -151,9 +155,9 @@ def compute_repair_diff(
                     reason=f"Newly added guest placed at {new_a.tableId} ({level_used})",
                 )
             )
-            moved_parties.add(g.partyId)
         elif old_a is not None and new_a is not None:
             if old_a.tableId != new_a.tableId:
+                moved_count += 1
                 moves.append(
                     MoveEntry(
                         guestId=gid,
@@ -173,6 +177,7 @@ def compute_repair_diff(
     # Also note cancelled guests removed from base_plan
     for gid, old_a in base_plan.assignments.items():
         if gid not in guest_map:
+            removed += 1
             moves.append(
                 MoveEntry(
                     guestId=gid,
@@ -188,7 +193,9 @@ def compute_repair_diff(
 
     return RepairDiff(
         levelUsed=level_used,  # type: ignore[arg-type]
-        movedGuestCount=len(moves),
+        addedGuestCount=added,
+        movedGuestCount=moved_count,
+        removedGuestCount=removed,
         movedPartyCount=len(moved_parties),
         unchangedGuestCount=unchanged,
         moves=moves,
@@ -233,7 +240,7 @@ def _try_fast_l0_insert(
             source="REPAIR",
             engine="CpSatEngine",
             weightProfile=updated.weightProfile or "balanced",
-            status="OPTIMAL",
+            status="FEASIBLE",
             wallTimeSeconds=0.01,
             assignments=kept,
             derivedTables=_table_refs(tables),
@@ -327,7 +334,7 @@ def _try_fast_l0_insert(
         source="REPAIR",
         engine="CpSatEngine",
         weightProfile=updated.weightProfile or "balanced",
-        status="OPTIMAL",
+        status="FEASIBLE",
         wallTimeSeconds=round(time.perf_counter() - t0, 3),
         assignments=assignments,
         derivedTables=_table_refs(tables),
@@ -511,7 +518,137 @@ def repair(
             }
         )
         last_plan = cand
-        if cand.status != "INFEASIBLE" and len(hard_v) == 0:
+        if cand.status in ("OPTIMAL", "FEASIBLE") and len(hard_v) == 0:
+            return cand
+
+    assert last_plan is not None
+    return last_plan
+
+
+def _table_type(t: TableDerived) -> str:
+    if t.accessible:
+        return "accessible"
+    if t.draughtRisk:
+        return "draught"
+    if t.tier == "A":
+        return "warm"
+    return "normal"
+
+
+def repair_table_closure(
+    problem: SeatingProblem,
+    base_plan: SeatingPlan,
+) -> SeatingPlan:
+    """
+    Local-first repair when one or more tables are closed on an existing plan:
+      1. L0 (displaced-only): fix every guest not in a displaced family to their current table.
+      2. L1 (adjacent): also unfix guests at tables adjacent to the closed table(s).
+      3. L2 (same-type): also unfix guests at all open tables of the same type as the closed table(s).
+      4. L3 (all-tables stability): unfix all non-pinned guests while minimizing existing guests moved.
+      5. L3 (full-solve fallback): only if step 4 returns UNKNOWN, run full solve without stability lock.
+    """
+    t_total = time.perf_counter()
+    updated = normalize_problem_guests(problem)
+    tables = derive_tables(updated)
+    hops = compute_table_hop_distances(tables)
+    table_map = {t.id: t for t in tables}
+    closed_ids = {t.id for t in tables if t.closed}
+
+    displaced_gids = {
+        g.id
+        for g in updated.guests
+        if (g.id not in base_plan.assignments)
+        or (base_plan.assignments[g.id].tableId in closed_ids)
+    }
+    displaced_pids = {g.partyId for g in updated.guests if g.id in displaced_gids}
+    next_ver = base_plan.versionNumber + 1
+
+    if not displaced_gids:
+        kept = {
+            g.id: base_plan.assignments[g.id]
+            for g in updated.guests
+            if g.id in base_plan.assignments
+        }
+        diff = compute_repair_diff(updated, base_plan, kept, "L0")
+        cand = base_plan.model_copy(
+            update={
+                "versionNumber": next_ver,
+                "parentVersion": base_plan.versionNumber,
+                "source": "REPAIR",
+                "status": "FEASIBLE",
+                "wallTimeSeconds": round(time.perf_counter() - t_total, 3),
+                "diff": diff.model_dump(),
+            }
+        )
+        violations = validate_plan(updated, cand, derived_tables=tables, hop_distances=hops)
+        if not [v for v in violations if v.severity == "HARD"]:
+            return cand.model_copy(
+                update={
+                    "violations": violations,
+                    "explanations": explain_all_guests(updated, cand, derived_tables=tables),
+                }
+            )
+
+    adj_tables = {
+        adj_id
+        for cid in closed_ids
+        if cid in table_map
+        for adj_id in table_map[cid].adjacentTableIds
+        if adj_id in table_map and not table_map[adj_id].closed
+    }
+    closed_types = {_table_type(table_map[cid]) for cid in closed_ids if cid in table_map}
+    same_type_tables = {
+        t.id for t in tables if not t.closed and _table_type(t) in closed_types
+    }
+
+    steps: List[Tuple[str, Set[str], float, bool]] = [
+        ("L0", set(), 2.0, True),
+        ("L1", adj_tables, 4.0, True),
+        ("L2", adj_tables | same_type_tables, 6.0, True),
+        ("L3", {t.id for t in tables if not t.closed}, 12.0, True),
+        ("L3", {t.id for t in tables if not t.closed}, 30.0, False),
+    ]
+
+    engine = CpSatEngine()
+    last_plan: Optional[SeatingPlan] = None
+    all_open_ids = {t.id for t in tables if not t.closed}
+
+    for lvl, free_tables, time_lim, use_stability in steps:
+        if free_tables == all_open_ids:
+            fixed_guests: Optional[Dict[str, str]] = None
+        else:
+            fixed_guests = {
+                g.id: base_plan.assignments[g.id].tableId
+                for g in updated.guests
+                if g.id in base_plan.assignments
+                and g.partyId not in displaced_pids
+                and base_plan.assignments[g.id].tableId not in free_tables
+            }
+
+        cand = engine.solve(
+            problem=updated,
+            base_assignments=base_plan.assignments if use_stability else None,
+            fixed_guests=fixed_guests if fixed_guests else None,
+            time_budget_s=time_lim,
+            version_number=next_ver,
+            source="REPAIR",
+        )
+        hard_v = [v for v in cand.violations if v.severity == "HARD"]
+        diff = compute_repair_diff(updated, base_plan, cand.assignments, lvl)
+        cand = cand.model_copy(
+            update={
+                "parentVersion": base_plan.versionNumber,
+                "wallTimeSeconds": round(time.perf_counter() - t_total, 3),
+                "diff": diff.model_dump(),
+            }
+        )
+        last_plan = cand
+
+        if cand.status in ("OPTIMAL", "FEASIBLE") and not hard_v:
+            return cand
+        # If all tables are free (no restricted neighborhood) and CP-SAT proved INFEASIBLE,
+        # no wider step can succeed; return the proven infeasibility explanation immediately.
+        if cand.status == "INFEASIBLE" and free_tables == all_open_ids:
             return cand
 
     assert last_plan is not None
