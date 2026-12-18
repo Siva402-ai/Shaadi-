@@ -34,3 +34,8 @@ Recorded per working rules as phases progress.
 ## Phase 4 (Frontend & Playwright)
 18. **Dual-Mode Frontend Bridge:** `/web` connects to Amplify Data `observeQuery()` when `web/src/amplify_outputs.json` is present and automatically falls back to FastAPI (`api_server.py`) for local development and Playwright E2E verification without AWS credentials.
 19. **WCAG & Non-Color Encoding:** Heat-shaded floor plan tables combine background tier colors with diagonal SVG hatch patterns (`draughtRisk`) and explicit numeric labels (`W: x.x`, `Tier A/B/C`) plus `KeyboardSensor` and explicit `<select>`/`Test Move` keyboard controls.
+
+## Phase 5: Hardening, Load Benchmarks & Cost Assumptions
+- **Benchmark hardware profile:** Load benchmarks (`scripts/load_test.py`) run single-host locally using `CpSatEngine` (4 workers) across 400 seeded guests and 46 tables (`balanced`, `comfort_first`, `family_cohesion_first`, plus L0 and L1 repairs). Production Step Functions `Map` (`MaxConcurrency: 3`) executes profiles concurrently in 6144 MB Lambda containers.
+- **Cost baseline (`scripts/cost_estimate.py`):** Uses indicative `us-east-1` pricing (`$0.0000166667` per GB-second Lambda compute, `$0.000025` per Step Functions state transition, `$1.25` per million AppSync writes / DynamoDB on-demand units) assuming 16.0 s average profile runtime at 6144 MB (~3.47 vCPUs).
+- **Logging & Privacy verification:** `tests/test_phase5_security_and_load.py` statically verifies Step Functions `includeExecutionData: false`, X-Ray tracing enabled, `validate_plan()` gating before persistence in both `persist-plan/handler.ts` and `api_server.py`, and absence of guest names in stdout EMF solver metrics.
