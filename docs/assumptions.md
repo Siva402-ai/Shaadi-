@@ -18,3 +18,9 @@ Recorded per working rules as phases progress.
 7. **Splittable Joint Family Fixture (b):** Fixture `(b)` (9 guests with 2 elders) is modeled with `keepTogether=false, maxSplit=2` per H2 ("flagged splittable, may split across at most `maxSplit` adjacent tables") with elders grouped together in the primary sub-unit; `L1` bounds `max_moved_parties=1` to guarantee minimal disruption.
 8. **Relative Gap Limit:** CP-SAT optimization stages use `relative_gap_limit = 0.02`, keeping 400-guest seed solves around ~15s locally while guaranteeing hard feasibility first via Stage 0.
 9. **Fixture (e) Overflow:** Adding 30 guests including 12 wheelchair users across 6 late parties adds 42 seat-equivalents (`407 + 42 = 449 > 444` hall seats), reliably triggering Stage 0 `sufficient_assumptions_for_infeasibility` diagnosis and relaxation suggestions.
+
+## Phase 2 (Python Container Lambdas & Step Functions)
+10. **S3 Pointers & State Limit:** Step Functions states pass `{ s3Bucket, problemKey, planKey, diagnosisKey }` pointers (< 2 KB) instead of raw guest/plan JSON to remain safely beneath Step Functions' 256 KB state limit.
+11. **Map Error Boundary:** Inside `SolveWorkflow`, retries live on `SolveSingleProfile` inside `Map.ItemProcessor`, while `Catch -> SolveMarkRunFailed` is attached to the parent `SolveStrategies` Map state because ASL `Map` iterators cannot catch directly to an outer parent state.
+12. **PII-Free Logs & Metrics:** Step Functions logging sets `includeExecutionData: false`, and CloudWatch EMF logs emit only `EventId`, `RunId`, `SolverStatus`, `SolverObjective`, `SolverWallTimeSeconds`, and `SolverConflicts` (never guest names).
+13. **Least-Privilege IAM & Solver Tuning:** All Python container Lambdas share `services/seating_core/Dockerfile` (`python:3.12`) with distinct `cmd` overrides, solver Lambdas configured at `6144 MB` memory, and IAM grants scoped strictly to specific bucket prefixes (`runs/*`) and state machine function ARNs.
