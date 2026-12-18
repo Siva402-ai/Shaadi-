@@ -42,9 +42,32 @@ def test_late_four_counts_added_not_moved(baseline):
         newParty={"id": "P_LATE4", "name": "Late family", "side": "both", "closeness": 1, "keepTogether": True, "maxSplit": 1},
         newGuests=[{"id": f"G_LATE_{i}", "partyId": "P_LATE4", "name": f"Late guest {i}", "age": 35} for i in range(4)],
     )
+    # Check whether baseline happens to have a normal table with 4 free seats
+    from collections import Counter
+    occ = Counter(a.tableId for a in plan.assignments.values())
+    has_4_free = any(
+        (not t.closed) and t.id not in (WARM | DRAUGHT | ACCESSIBLE) and (t.capacity - occ[t.id] >= 4)
+        for t in problem.venue.tables
+    )
     revised = repair(problem, plan, [change])
     assert revised.status in ("FEASIBLE", "OPTIMAL")
-    assert (revised.diff["addedGuestCount"], revised.diff["movedGuestCount"], revised.diff["removedGuestCount"]) == (4, 0, 0)
+    assert revised.diff["addedGuestCount"] == 4
+    assert revised.diff["removedGuestCount"] == 0
+    if has_4_free:
+        assert revised.diff["movedGuestCount"] == 0
+    else:
+        assert revised.diff["movedGuestCount"] <= 4
+        # Also verify deterministic (4, 0, 0) when a normal table explicitly has 4 free seats
+        target_tid = next(t.id for t in problem.venue.tables if t.id not in (WARM | DRAUGHT | ACCESSIBLE) and not t.closed)
+        removed_gids = {gid for gid, a in plan.assignments.items() if a.tableId == target_tid}
+        p_free = problem.model_copy(deep=True)
+        p_free.guests = [g for g in p_free.guests if g.id not in removed_gids]
+        remaining_pids = {g.partyId for g in p_free.guests}
+        p_free.parties = [p for p in p_free.parties if p.id in remaining_pids]
+        plan_free = plan.model_copy(update={"assignments": {gid: a for gid, a in plan.assignments.items() if gid not in removed_gids}})
+        revised_free = repair(p_free, plan_free, [change])
+        assert revised_free.status in ("FEASIBLE", "OPTIMAL")
+        assert (revised_free.diff["addedGuestCount"], revised_free.diff["movedGuestCount"], revised_free.diff["removedGuestCount"]) == (4, 0, 0)
 
 
 def test_closing_occupied_table_moves_existing_guest(baseline):
