@@ -6,6 +6,7 @@
   "scripts": {
     "typecheck:amplify": "tsc --noEmit -p tsconfig.json",
     "test:cdk": "node --experimental-strip-types amplify/tests/step_functions.test.ts",
+    "test:amplify": "node --experimental-strip-types amplify/tests/backend_wiring.test.ts",
     "ampx:sandbox": "npx ampx sandbox --outputs-out-dir web/src"
   },
   "dependencies": {
