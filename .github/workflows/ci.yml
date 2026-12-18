@@ -14,8 +14,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: services/seating_core/pyproject.toml
+      - run: pip install -e "services/seating_core[dev]"
       - run: python schema/generate.py --check
-      - run: pip install -e services/seating_core[dev]
       - run: pytest services/seating_core/tests -v
 
   amplify-and-web:
@@ -25,10 +27,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: "npm"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: services/seating_core/pyproject.toml
+      - run: pip install -e services/seating_core
       - run: npm ci
       - run: npm run typecheck:amplify
-      - run: npm test --workspace=amplify-tests
+      - run: npm run test:amplify
+      - run: npm run test:cdk
       - run: npm ci --prefix web
       - run: npm run build --prefix web
-      - run: npx playwright install --with-deps chromium
+      - run: npx --prefix web playwright install --with-deps chromium
       - run: npm run test:e2e --prefix web

@@ -132,3 +132,15 @@ $env:PYTHONPATH = "$PWD\services\seating_core;$PWD"
 .\.venv\Scripts\python.exe -m uvicorn seating_core.api_server:app --host 127.0.0.1 --port 8010
 ```
 Open `http://127.0.0.1:8010` in Chrome/Edge, or run `web/tests/smoke.spec.ts` against `http://127.0.0.1:8010` with `PLAYWRIGHT_NO_SERVER=1`.
+
+
+---
+
+## Team Onboarding & Next Steps (Phase 6 Roadmap)
+
+Phases **0–5** are complete and verified locally (`phase-0` .. `phase-5`). **Live AWS deployment and cloud verification (Phase 6)** are the next milestone.
+
+- Read the full teammate handoff checklist in [docs/next-steps.md](docs/next-steps.md):
+  1. Complete AWS account setup/Pay-as-you-go activation + `aws configure` + `npx cdk bootstrap`, ensure Docker Desktop is running, then run `npm run ampx:sandbox`.
+  2. Trigger real `SolveWorkflow` (cold & warm) and `LateRsvpRepairWorkflow` fixtures `(a)`–`(e)` via AppSync and log real timings/memory/GB-s into `docs/cloud-verification.md`.
+  3. Default frontend to `VITE_BACKEND=amplify` (`generateClient` + `observeQuery`), move exports to an `exportPlan` S3 presigned-URL Lambda, run chaos/security hardening (`scripts/chaos/`, `docs/failure-modes.md`), add the CloudWatch dashboard/lock alarm, and finish `scripts/reset_demo.py` + `docs/demo-script.md`.
