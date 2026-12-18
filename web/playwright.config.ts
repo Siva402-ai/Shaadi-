@@ -8,21 +8,24 @@ const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, "..");
 
 const winVenvPython = path.join(repoRoot, ".venv", "Scripts", "python.exe");
+const winVenv314Python = path.join(repoRoot, ".venv314", "Scripts", "python.exe");
 const posixVenvPython = path.join(repoRoot, ".venv", "bin", "python");
 const pythonBin = fs.existsSync(winVenvPython)
   ? winVenvPython
-  : fs.existsSync(posixVenvPython)
-    ? posixVenvPython
-    : process.platform === "win32"
-      ? "python"
-      : "python3";
+  : fs.existsSync(winVenv314Python)
+    ? winVenv314Python
+    : fs.existsSync(posixVenvPython)
+      ? posixVenvPython
+      : process.platform === "win32"
+        ? "python"
+        : "python3";
 
 export default defineConfig({
   testDir: "./tests",
   reporter: "list",
   timeout: 90_000,
   use: {
-    baseURL: "http://127.0.0.1:8010",
+    baseURL: process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:8010",
     headless: true,
     channel: process.env.CI ? undefined : "chrome",
   },
