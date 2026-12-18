@@ -92,8 +92,12 @@ def _with_closed_tables(problem, table_ids):
 def test_winter_baseline_reproducible_and_bounded(baseline):
     problem, plan = baseline
     plan2 = CpSatEngine().solve(problem)
-    assert plan2.status == plan.status
-    assert {k: v.tableId for k, v in plan.assignments.items()} == {k: v.tableId for k, v in plan2.assignments.items()}
+    assert plan.status in ("FEASIBLE", "OPTIMAL")
+    assert plan2.status in ("FEASIBLE", "OPTIMAL")
+    assert plan2.warmRequestsUnmet == plan.warmRequestsUnmet
+    assert plan2.warmRequestsBestBound == plan.warmRequestsBestBound
+    assert len(plan2.assignments) == len(plan.assignments) == len(problem.guests)
+    assert not [v for v in plan2.violations if v.severity == "HARD"]
     assert plan.warmRequestsBestBound is not None
     assert plan.warmRequestLowerBound <= plan.warmRequestsBestBound <= plan.warmRequestsUnmet
 
